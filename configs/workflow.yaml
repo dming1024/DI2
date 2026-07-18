@@ -1,0 +1,34 @@
+# Workflow configuration — stages, order, policies
+stages:
+  - assessment
+  - structure
+  - pocket
+  - screening
+  - docking
+  - admet
+  - ranking
+  - report
+
+failure_policy:
+  assessment: abort
+  structure: abort
+  pocket: abort
+  screening: skip
+  docking: skip
+  admet: skip
+  ranking: abort
+  report: abort
+
+timeout:
+  assessment: 300
+  structure: 120
+  pocket: 600
+  screening: 3600
+  docking: 3600
+  admet: 600
+  ranking: 120
+  report: 60
+
+retry:
+  max_attempts: 3
+  delay: 5

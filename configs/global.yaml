@@ -1,0 +1,6 @@
+# Framework configuration — runtime paths and environment
+work_dir: "./output"
+plugin_dir: "./plugins"
+cache_dir: "./cache"
+log_dir: "./logs"
+default_policy: "abort"  # abort | skip | retry

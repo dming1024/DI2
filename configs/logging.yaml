@@ -1,0 +1,5 @@
+# Structured logging configuration
+level: INFO
+output: "stdout"
+format: "json"
+include_payload: true

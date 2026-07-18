@@ -1,0 +1,53 @@
+# Plugin configuration — all 8 stages with real plugins
+stages:
+  assessment:
+    plugin_id: sample
+    config:
+      scenario: general
+  structure:
+    plugin_id: pdb
+    config:
+      prefer_experimental: true
+      max_resolution: 3.0
+  pocket:
+    plugin_id: fpocket
+    config:
+      top_pockets: 3
+  screening:
+    plugin_id: graphdta
+    config:
+      mode: zero_shot
+      protein_model: esm2_t30_150M_UR50D
+      ligand_model: ChemBERTa-77M-MLM
+      mlp_weights: null
+      projection_dim: 256
+      batch_size: 256
+      top_n: 500
+      device: auto
+  docking:
+    plugin_id: vina
+    config:
+      exhaustiveness: 8
+      num_cpus: 4
+      box_padding: 4.0
+      top_n: 100
+  admet:
+    plugin_id: simple
+    config:
+      models: [qed, sa_score, lipinski, pains]
+    # Alternative: plugin_id: admet-ai (requires CUDA sm_120+ compatible PyTorch)
+  ranking:
+    plugin_id: weighted
+    config:
+      weights:
+        ai_score: 0.30
+        dock_score: 0.30
+        drug_likeness: 0.15
+        novelty: 0.10
+        sa_penalty: 0.10
+        pains_penalty: 0.05
+  report:
+    plugin_id: html
+    config:
+      format: html
+      output_dir: ./output

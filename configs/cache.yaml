@@ -1,0 +1,6 @@
+# Cache configuration
+enabled: true
+backend: "memory"
+default_ttl: 86400
+max_entries: 1000
+max_size_mb: 512
