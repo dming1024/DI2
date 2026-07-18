@@ -1,0 +1,7 @@
+__pycache__/
+*.pyc
+output/
+cache/
+logs/
+*.Zone.Identifier
+.DS_Store
