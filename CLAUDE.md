@@ -1,6 +1,6 @@
 # DI2 Project Memo
 
-> 下次启动时直接阅读此文件即可了解项目全貌。
+> 下次启动时直接阅读此文件即可了解项目全貌。最后更新：2026-07-18 晚间。
 
 ## 项目定位
 
@@ -41,6 +41,7 @@ DI-2 不新增算法，纯粹是工程重构。
 - 插件永不互相调用
 - 插件选择由 YAML 配置驱动（`configs/plugins.yaml`）
 - 所有数据通过不可变的 Artifact 传递
+- 架构冻结 — DI-3 概念不进入 DI-2
 
 ## 8 个 Pipeline Stage
 
@@ -48,16 +49,16 @@ DI-2 不新增算法，纯粹是工程重构。
 assessment → structure → pocket → screening → docking → admet → ranking → report
 ```
 
-| Stage | Active Plugin | plugin_id | 依赖 |
-|-------|--------------|-----------|------|
-| assessment | AssessmentPlugin | `sample` | sample_data + scoring_engine |
-| structure | StructurePlugin | `pdb` | Bio.PDB, requests → PDB/AlphaFold |
-| pocket | PocketPlugin | `fpocket` | fPocket (fallback: default box) |
-| screening | ScreeningPlugin | `graphdta` | PyTorch, ESM2, ChemBERTa |
-| docking | DockingPlugin | `vina` | AutoDock Vina |
-| admet | ADMETPlugin | `simple` | RDKit (QED/Lipinski/PAINS) |
-| ranking | RankingPlugin | `weighted` | 加权共识评分 |
-| report | ReportPlugin | `html` | JSON + HTML 报告 |
+| Stage | Active Plugin | plugin_id | 依赖 | 状态 |
+|-------|--------------|-----------|------|------|
+| assessment | AssessmentPlugin | `sample` | sample_data + scoring_engine | ✅ |
+| structure | StructurePlugin | `pdb` | Bio.PDB, requests → PDB/AlphaFold | ✅ |
+| pocket | PocketPlugin | `fpocket` | **fPocket 未装 → P2Rank 待装** | ⚠️ 质心fallback |
+| screening | ScreeningPlugin | `graphdta` | PyTorch, ESM2, ChemBERTa (GPU: 2.11+cu128) | ✅ |
+| docking | DockingPlugin | `vina` | AutoDock Vina (conda) + Meeko+gemmi | ✅ |
+| admet | ADMETPlugin | `simple` | RDKit (QED/Lipinski/PAINS) | ✅ |
+| ranking | RankingPlugin | `weighted` | 加权共识评分 | ✅ |
+| report | ReportPlugin | `html` | 专业 HTML + JSON + CSV artifacts | ✅ |
 
 备选 admet 插件：`admet-ai`（深度学习版本，但依赖 torch==2.5.0，与 GPU PyTorch 2.11 冲突）
 
@@ -66,66 +67,110 @@ assessment → structure → pocket → screening → docking → admet → rank
 ```bash
 conda activate geometric
 python: /home/dongl/miniconda3/envs/geometric/bin/python
-pytorch: 2.11.0+cu128 (RTX 5060 GPU working)
+pytorch: 2.11.0+cu128 (RTX 5060 GPU working, sm_120 supported)
 ```
+
+**关键依赖：** pyyaml, pytest, torch, torch-geometric, transformers, biopython, requests, rdkit, vina, meeko, gemmi
+
+**注意：**
+- PyTorch 必须 2.11+cu128（2.6+cu124 不支持 RTX 5060 sm_120）
+- transformers 必须 < 5（4.57.6 已验证）
+- numpy 必须 < 2（1.26.4 已验证）
+- Vina parser bug 已修复（取 `parts[1]` 第二列而非 `parts[0]`）
+- `-B` 参数禁止 .pyc 缓存，避免 Vina parser 使用旧版本
 
 ## 关键命令
 
 ```bash
-# 运行完整管线
-python scripts/run_pipeline.py --gene EGFR --disease NSCLC
+conda activate geometric
+
+# 运行完整管线（推荐用 -B 禁止 .pyc 缓存）
+python -B scripts/run_pipeline.py --gene EGFR --disease NSCLC
 
 # 指定化合物库
-python scripts/run_pipeline.py --gene EGFR --library data/compounds.csv
+python -B scripts/run_pipeline.py --gene EGFR --library data/compounds.csv
 
 # 运行所有测试 (96 tests)
 python -m pytest tests/ -v
 
-# 运行特定测试
-python -m pytest tests/test_e2e.py -v
+# 清除所有 pycache（修改源码后必做）
+find . -name "__pycache__" -type d -exec rm -rf {} + 2>/dev/null
+find . -name "*.pyc" -delete 2>/dev/null
 ```
 
-## 已知限制
+## 输出结构
+
+```
+output/<workflow_id>/
+├── report/
+│   ├── Discovery_Report.html    # 专业 HTML 报告
+│   └── report.json              # Machine-readable 完整数据
+├── artifacts/
+│   ├── assessment.json, structure.json, pocket.json
+│   ├── screening.json, screening_result.csv
+│   ├── docking.json, docking_result.csv
+│   ├── admet.json, admet_result.csv
+│   ├── ranking.json, ranking_result.csv
+├── config/                      # 配置快照
+└── metadata/
+    ├── provenance.json, metrics.json, manifest.json
+```
+
+## 已知限制 & Bug 修复记录
 
 | 问题 | 状态 | 说明 |
 |------|------|------|
-| GPU (RTX 5060) | ✅ 已解决 | PyTorch 2.11+cu128 |
-| Compound Library | ✅ 已解决 | 100 分子内置 + CSV 文件加载 |
-| fPocket | ⚠️ 需 apt | 无 sudo，走 fallback |
-| ADMET-AI | ⚠️ 版本冲突 | 需 torch 2.5.0，和 GPU 版冲突 |
-| screening GPU | ⚠️ 需 2.11 | torch 2.6+cu124 不支持 sm_120 |
+| GPU (RTX 5060) | ✅ | PyTorch 2.11+cu128 |
+| Compound Library | ✅ | 100 分子内置 + CSV 文件加载 |
+| Vina parser bug | ✅ | 旧 parser 取第一列(mode=1)，已修复取第二列(affinity) |
+| Vina PATH | ✅ | 用 `shutil.which` + `sys.executable.parent` 找 conda bin |
+| Meeko PDBQT | ✅ | 需 meeko + gemmi 两个包 |
+| Transformer 兼容 | ✅ | 4.57.6 版本，5.x 有 import 错误 |
+| numpy ABI | ✅ | 1.26.4 版本，2.x 不兼容 |
+| Pocket (fPocket) | ⚠️ | fPocket 未装，fallback 用蛋白质质心（Bio.PDB 计算） |
+| **Pocket (P2Rank)** | 🔜 | **下一步：安装 P2Rank**（需 Java 11+，已有 Java 8） |
+| ADMET-AI | ⚠️ | 需 torch 2.5.0，与 GPU 版本冲突 |
+| Vina .pyc 缓存 | ⚠️ | 修改源码后必须清除 pycache，否则 ProcessPoolExecutor fork 用旧代码 |
+
+## Docker Score 验证结果（2026-07-18）
+
+使用 `python -B scripts/run_pipeline.py --gene EGFR` 验证：
+- 100/100 compounds docked successfully
+- Best: -6.30, Mean: -4.68 kcal/mol (蛋白质质心 pocket)
+- 排名 DB00013 (Pentoxifylline) #1: final=0.71, dock=-5.8
 
 ## GitHub
 
 - 仓库：https://github.com/dming1024/DI2
 - Remote: `origin https://github.com/dming1024/DI2.git`
-- 推送时如需 token：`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`
+- Token: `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`
 
 ## 文档位置
 
 ```
-docs/superpowers/specs/   ← 设计 spec (3 份)
-docs/superpowers/plans/   ← 实施 plan (3 份)
-.superpowers/sdd/progress.md  ← 进度账本
-README.md                 ← 用户文档
-CLAUDE.md                 ← 本备忘录
+docs/superpowers/specs/          ← 设计 spec (4 份)
+docs/superpowers/plans/          ← 实施 plan (3 份)
+.superpowers/sdd/progress.md     ← 进度账本
+README.md                        ← 用户文档
+CLAUDE.md                        ← 本备忘录
 ```
 
-## 当前状态（2026-07-18）
+## 当前状态（2026-07-18 晚间）
 
 - Phase 1 ✅：Core Framework（8 个核心组件, 52 tests）
 - Phase 2A ✅：5 个插件（structure, pocket, screening, admet, report）
 - Phase 2B ✅：4 个插件（assessment, docking, admet-ai, ranking）
-- **全管线 E2E 验证通过**：EGFR, 100 compounds, GPU, 8/8 stages SUCCESS
-- 96 tests, 0 failures
+- **Report 系统 ✅**：专业 HTML + JSON + CSV + provenance + manifest
+- **全管线 E2E 验证通过**：EGFR, 100 compounds, GPU, 8/8 SUCCESS
+- **96 tests, 0 failures**
+- **Docking 分数已验证为真实值**（Best -6.30, Mean -4.68 kcal/mol）
 
-## 下一步（Phase 3: Validation）
+## 明天继续（优先事项）
 
-1. 全管线回归测试，和 DI-1 结果对标
-2. fPocket 安装后测试真实 pocket detection
-3. 解决 ADMET-AI 的 GPU 兼容（可能需要独立 conda 环境）
-4. 性能基准测试
-5. Phase 4: DI-2 v1.0 Release
+1. **🔴 P2Rank 安装** — 替代 fPocket（需 Java 11+，GitHub: rdk/p2rank）
+2. ADMET-AI GPU 兼容性解决
+3. 全管线回归测试，和 DI-1 结果对标
+4. Phase 4: DI-2 v1.0 Release
 
 ## DI-1 参考信息
 
@@ -141,5 +186,8 @@ DI-1 位于 `/home/dongl/drug_discovery/DI1/Target2Drug/`，关键文件：
 2. **数据流用 Artifact 而非 ctx.previous dict** — 每个 Artifact 自带 provenance
 3. **配置 3 层体系** — Framework Config / Workflow Config / Plugin Config
 4. **日志用 event + payload 结构** — 跨 ELK/Grafana 可直接消费
-5. **Cache key 用 compound key** — workflow_id + stage + plugin_id + config_hash + artifact_hash，防止错误命中
-6. **架构冻结** — 任何 DI-3 概念（Planner, Agent, Memory, Dynamic Planning）不进入 DI-2
+5. **Cache key 用 compound key** — 防止错误命中
+6. **架构冻结** — 任何 DI-3 概念不进入 DI-2
+7. **Pocket fallback 用蛋白质质心** — 无 fPocket 时比 (0,0,0) 好得多
+8. **Vina parser 简洁策略** — 等待 `---` 分隔线后取 `parts[1]` 负数
+9. **Meeko 替代纯 Python PDBQT** — meeko + gemmi 产出正确格式

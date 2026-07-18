@@ -378,9 +378,9 @@ Test categories:
 |-------------|--------|--------|
 | **GPU (RTX 5060)** | ✅ Working | PyTorch 2.11+cu128 supports sm_120 Blackwell |
 | **Compound Library** | ✅ 100 compounds | FDA-approved drug-like molecules; also supports CSV/TSV loading |
-| **fPocket** | ⚠️ Fallback | Requires `sudo apt install fpocket`. Falls back to default binding pocket |
-| **ADMET-AI** | ⚠️ Simple default | Requires `torch==2.5.0` (conflicts with GPU PyTorch). `simple` plugin covers QED/Lipinski/PAINS |
-| **Screening GPU** | ⚠️ 2.6 uses CPU | PyTorch 2.6+cu124 lacks sm_120. Upgrade to 2.11+cu128 for GPU |
+| **Pocket Detection** | ⚠️ Protein center-of-mass | fPocket not installed. P2Rank integration in progress. Fallback computes center from Bio.PDB |
+| **ADMET-AI** | ⚠️ Simple default | Requires `torch==2.5.0` (conflicts with GPU PyTorch 2.11). `simple` plugin covers QED/Lipinski/PAINS |
+| **.pyc cache** | ⚠️ Use `-B` flag | ProcessPoolExecutor with fork may use stale .pyc. Run with `python -B` or clear `__pycache__/` after edits |
 
 ---
 
