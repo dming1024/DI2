@@ -1,0 +1,541 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>DI-2 插件开发指南 — Step by Step</title>
+<style>
+  :root {
+    --bg: #ffffff; --fg: #1a1a2e; --accent: #2563eb;
+    --code-bg: #f1f5f9; --border: #e2e8f0; --note-bg: #eff6ff;
+    --warn-bg: #fffbeb; --tip-bg: #f0fdf4; --muted: #64748b;
+    --pre-bg: #1e293b; --pre-fg: #e2e8f0;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0f172a; --fg: #e2e8f0; --accent: #60a5fa;
+      --code-bg: #1e293b; --border: #334155; --note-bg: #172554;
+      --warn-bg: #451a03; --tip-bg: #052e16; --muted: #94a3b8;
+      --pre-bg: #0f172a; --pre-fg: #e2e8f0;
+    }
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background: var(--bg); color: var(--fg); line-height: 1.7;
+    max-width: 900px; margin: 0 auto; padding: 2rem 1.5rem;
+  }
+  h1 { font-size: 2rem; border-bottom: 2px solid var(--accent); padding-bottom: 0.5rem; margin: 2rem 0 1rem; }
+  h2 { font-size: 1.5rem; margin: 2rem 0 0.8rem; color: var(--accent); }
+  h3 { font-size: 1.15rem; margin: 1.5rem 0 0.5rem; }
+  h4 { font-size: 1rem; margin: 1rem 0 0.4rem; }
+  p, li { margin-bottom: 0.6rem; }
+  ul, ol { padding-left: 1.5rem; margin-bottom: 1rem; }
+  li { margin-bottom: 0.3rem; }
+  code {
+    font-family: "JetBrains Mono", "Fira Code", "Cascadia Code", monospace;
+    background: var(--code-bg); padding: 0.15em 0.4em; border-radius: 4px;
+    font-size: 0.9em;
+  }
+  pre {
+    background: var(--pre-bg); color: var(--pre-fg);
+    padding: 1rem 1.2rem; border-radius: 8px; overflow-x: auto;
+    margin: 0.8rem 0 1.2rem; font-size: 0.85em; line-height: 1.5;
+  }
+  pre code { background: none; padding: 0; font-size: inherit; }
+  .note, .warn, .tip {
+    padding: 0.8rem 1rem; border-radius: 6px; margin: 1rem 0;
+    border-left: 4px solid var(--accent);
+  }
+  .note { background: var(--note-bg); }
+  .warn { background: var(--warn-bg); border-left-color: #f59e0b; }
+  .tip { background: var(--tip-bg); border-left-color: #10b981; }
+  table { width: 100%; border-collapse: collapse; margin: 1rem 0; }
+  th, td { border: 1px solid var(--border); padding: 0.5rem 0.8rem; text-align: left; }
+  th { background: var(--code-bg); font-weight: 600; }
+  a { color: var(--accent); }
+  hr { border: none; border-top: 1px solid var(--border); margin: 2rem 0; }
+  .step-num {
+    display: inline-block; background: var(--accent); color: #fff;
+    width: 28px; height: 28px; border-radius: 50%; text-align: center;
+    line-height: 28px; font-weight: 700; margin-right: 0.5rem; font-size: 0.9em;
+  }
+  .file-path { color: var(--muted); font-size: 0.85em; }
+  .toc { background: var(--code-bg); padding: 1rem 1.5rem; border-radius: 8px; margin: 1rem 0; }
+  .toc ul { margin-bottom: 0; }
+</style>
+</head>
+<body>
+
+<h1>🧪 DI-2 插件开发指南 — Step by Step</h1>
+
+<p>本指南将带你从零开始，为 DI-2 药物发现管线的任意 Stage 添加一个新插件。即使你从未接触过 DI-2 的代码，跟着步骤走也能顺利完成。</p>
+
+<div class="toc">
+<strong>📑 目录</strong>
+<ul>
+  <li><a href="#concept">1. 先理解：什么是插件？</a></li>
+  <li><a href="#anatomy">2. 插件解剖：BasePlugin 的结构</a></li>
+  <li><a href="#example">3. 实战：创建一个新 Screening 插件</a></li>
+  <li><a href="#lifecycle">4. 插件生命周期详解</a></li>
+  <li><a href="#contracts">5. Artifact 契约（输入输出类型）</a></li>
+  <li><a href="#config">6. 配置你的插件</a></li>
+  <li><a href="#testing">7. 测试你的插件</a></li>
+  <li><a href="#checklist">8. 完整开发 Checklist</a></li>
+  <li><a href="#troubleshoot">9. 常见问题排查</a></li>
+</ul>
+</div>
+
+<hr>
+
+<h2 id="concept"><span class="step-num">1</span> 先理解：什么是插件？</h2>
+
+<p>在 DI-2 中，<strong>插件（Plugin）</strong> 就是一个可以替换的"算法模块"。整个药物发现管线有 8 个阶段（Stage）：</p>
+
+<pre><code>assessment → structure → pocket → screening → docking → admet → ranking → report</code></pre>
+
+<p>每个 Stage 可以有不同的插件来实现。比如 <code>screening</code> 阶段，你可以用：</p>
+
+<ul>
+  <li><code>zero_shot</code> 模式 — 用 ESM2 + ChemBERTa 做余弦相似度排序</li>
+  <li><code>graphdta</code> 模式 — 用 GINConvNet 双塔模型做亲和力预测</li>
+  <li>未来你自己写的任意算法</li>
+</ul>
+
+<p><strong>核心规则：</strong></p>
+<ul>
+  <li>插件之间<strong>不能互相调用</strong> — 它们是完全独立的</li>
+  <li>数据通过<strong>不可变的 Artifact</strong> 传递</li>
+  <li>插件的选择由 <strong>YAML 配置文件</strong> 决定，不需要改代码</li>
+</ul>
+
+<div class="tip"><strong>💡 类比：</strong> 把每个 Stage 想象成一个"插座"，每个 Plugin 是一个可以插上去的"电器"。换电器不需要重新布线（改 Workflow 代码），只需要拔下来换一个插上去（改 YAML 配置）。</div>
+
+<h2 id="anatomy"><span class="step-num">2</span> 插件解剖：BasePlugin 的结构</h2>
+
+<p>每个插件都是一个 Python 类，继承自 <code>BasePlugin</code>。它<strong>必须</strong>实现以下内容：</p>
+
+<table>
+<tr><th>元素</th><th>说明</th><th>示例</th></tr>
+<tr><td><code>plugin_id</code></td><td>唯一标识符，小写+连字符</td><td><code>"my-screening"</code></td></tr>
+<tr><td><code>plugin_name</code></td><td>人类可读的名称</td><td><code>"My Screening Plugin"</code></td></tr>
+<tr><td><code>plugin_version</code></td><td>语义化版本号</td><td><code>"1.0.0"</code></td></tr>
+<tr><td><code>plugin_type</code></td><td>属于哪个 Stage</td><td><code>"screening"</code></td></tr>
+<tr><td><code>supported_inputs</code></td><td>需要上游提供什么 Artifact</td><td><code>["ProteinStructure"]</code></td></tr>
+<tr><td><code>supported_outputs</code></td><td>会产出什么 Artifact</td><td><code>["ScreeningResult"]</code></td></tr>
+<tr><td><code>initialize()</code></td><td>初始化（读配置、加载模型）</td><td>—</td></tr>
+<tr><td><code>validate()</code></td><td>检查输入是否满足条件</td><td>—</td></tr>
+<tr><td><code>run()</code></td><td>执行核心计算</td><td>—</td></tr>
+<tr><td><code>postprocess()</code></td><td>结果后处理（可选）</td><td>—</td></tr>
+<tr><td><code>cleanup()</code></td><td>清理资源（可选）</td><td>—</td></tr>
+</table>
+
+<h2 id="example"><span class="step-num">3</span> 实战：创建一个新 Screening 插件</h2>
+
+<p>假设我们要创建一个名为 <code>random-screening</code> 的插件，它用随机分数对化合物排序（仅用作教学示例）。我们将一步一步完成。</p>
+
+<h3>Step 1：确定你要扩展的 Stage</h3>
+
+<p>8 个 Stage 的 plugin_type 分别是：</p>
+
+<table>
+<tr><th>Stage</th><th>plugin_type</th><th>需要的输入 Artifact</th><th>需要产出的输出 Artifact</th></tr>
+<tr><td>assessment</td><td><code>assessment</code></td><td>（无，从 gene symbol 开始）</td><td><code>AssessmentResult</code></td></tr>
+<tr><td>structure</td><td><code>structure</code></td><td><code>AssessmentResult</code></td><td><code>ProteinStructure</code></td></tr>
+<tr><td>pocket</td><td><code>pocket</code></td><td><code>ProteinStructure</code></td><td><code>PocketResult</code></td></tr>
+<tr><td>screening</td><td><code>screening</code></td><td><code>ProteinStructure</code></td><td><code>ScreeningResult</code></td></tr>
+<tr><td>docking</td><td><code>docking</code></td><td><code>ProteinStructure</code> + <code>PocketResult</code> + <code>ScreeningResult</code></td><td><code>DockingResult</code></td></tr>
+<tr><td>admet</td><td><code>admet</code></td><td><code>ScreeningResult</code></td><td><code>ADMETResult</code></td></tr>
+<tr><td>ranking</td><td><code>ranking</code></td><td><code>ScreeningResult</code> + <code>DockingResult</code> + <code>ADMETResult</code></td><td><code>RankingResult</code></td></tr>
+<tr><td>report</td><td><code>report</code></td><td>所有上游 Artifact</td><td><code>ReportResult</code></td></tr>
+</table>
+
+<p>我们要扩展 <strong>screening</strong>，所以：<code>plugin_type = "screening"</code>，输入需要 <code>ProteinStructure</code>，输出要 <code>ScreeningResult</code>。</p>
+
+<h3>Step 2：创建插件目录</h3>
+
+<p>插件目录的规范路径是：</p>
+
+<pre><code>plugins/<strong>&lt;stage&gt;</strong>/<strong>&lt;plugin_id&gt;</strong>/__init__.py</code></pre>
+
+<p>在终端执行：</p>
+
+<pre><code>mkdir -p plugins/screening/random-screening</code></pre>
+
+<div class="note"><strong>📁 目录结构确认：</strong> 现在你的目录应该是 <code>plugins/screening/random-screening/</code>，里面暂时是空的。</div>
+
+<h3>Step 3：编写插件代码</h3>
+
+<p>创建文件 <code>plugins/screening/random-screening/__init__.py</code>：</p>
+
+<pre><code>"""RandomScreeningPlugin — 随机打分排序（教学示例）"""
+from __future__ import annotations
+
+from datetime import datetime
+import logging
+import random
+
+from core.plugin import BasePlugin
+from core.models import PluginInput, PluginResult
+from core.artifact import Artifact, ArtifactMeta
+from core.contracts import ScreeningResult, ScoredCompound
+
+logger = logging.getLogger(__name__)
+
+
+class RandomScreeningPlugin(BasePlugin):
+    # ── 元数据（必须） ──────────────────────────────
+    plugin_id = "random-screening"
+    plugin_name = "Random Scoring Screening"
+    plugin_version = "1.0.0"
+    plugin_type = "screening"
+    supported_inputs = ["ProteinStructure"]
+    supported_outputs = ["ScreeningResult"]
+
+    # ── 初始化 ──────────────────────────────────────
+    def initialize(self, config: dict) -> None:
+        """读取配置参数。config 来自 plugins.yaml 中该插件的 config 块。"""
+        self._seed = config.get("seed", 42)
+        self._top_n = config.get("top_n", 100)
+
+    # ── 验证 ────────────────────────────────────────
+    def validate(self, input: PluginInput) -> bool:
+        """检查上游是否提供了必要的 Artifact。"""
+        if "structure" not in input.target:
+            return False
+        return "ProteinStructure" in input.target["structure"].outputs
+
+    # ── 核心计算 ────────────────────────────────────
+    def run(self, input: PluginInput) -> PluginResult:
+        """从 ScreeningResult 中获取化合物列表，随机打分排序。"""
+        try:
+            # 1. 获取上游数据
+            screening_artifact = (
+                input.target["screening"].outputs["ScreeningResult"]
+            )
+            screening_data = screening_artifact.data
+            compounds = screening_data.ranked_compounds
+
+            # 2. 核心算法：随机打分
+            random.seed(self._seed)
+            scored = []
+            for c in compounds:
+                scored.append(ScoredCompound(
+                    compound_id=c.compound_id,
+                    smiles=c.smiles,
+                    ai_score=random.random(),  # 0~1 随机分数
+                ))
+
+            # 3. 排序
+            scored.sort(key=lambda x: x.ai_score, reverse=True)
+            scored = scored[:self._top_n]
+
+            # 4. 包装成 ScreeningResult
+            result = ScreeningResult(
+                ranked_compounds=scored,
+                protein_embedding=None,
+                elapsed_seconds=0.0,
+            )
+
+            # 5. 创建 Artifact 元数据（必须包含 provenance）
+            meta = ArtifactMeta(
+                artifact_id=f"random-screen-{input.workflow_id}",
+                produced_by=self.plugin_id,
+                plugin_version=self.plugin_version,
+                created_at=datetime.now(),
+                checksum="random-" + str(len(scored)),
+            )
+
+            # 6. 返回成功结果
+            return PluginResult(
+                status="SUCCESS",
+                outputs={
+                    "ScreeningResult": Artifact(
+                        "ScreeningResult", meta=meta, data=result
+                    )
+                },
+                metrics={"num_compounds": len(scored)},
+                logs=[f"Random scored {len(scored)} compounds"],
+            )
+
+        except Exception as e:
+            logger.exception("Random screening failed")
+            return PluginResult(
+                status="FAILED",
+                errors=[str(e)],
+                logs=[f"Failed: {e}"],
+            )
+
+    # ── 后处理（可选） ──────────────────────────────
+    def postprocess(self, result: PluginResult) -> PluginResult:
+        """对结果做后处理。不需要修改则原样返回。"""
+        return result
+
+    # ── 清理（可选） ────────────────────────────────
+    def cleanup(self) -> None:
+        """释放资源，如 GPU 显存、临时文件等。"""
+        pass
+</code></pre>
+
+<h3>Step 4：插件自动发现</h3>
+
+<p><strong>不需要手动注册！</strong> DI-2 的 <code>PluginManager</code> 会在启动时自动扫描 <code>plugins/</code> 目录，找到所有 <code>BasePlugin</code> 的子类。</p>
+
+<p>验证插件被发现：</p>
+
+<pre><code>conda activate geometric
+python -B -c "
+from core.plugin_manager import PluginManager
+pm = PluginManager()
+pm.discover('plugins')
+pm.register_all()
+# 查看 screening 类型的所有插件
+plugs = pm.list_by_type('screening')
+for p in plugs:
+    print(f'  {p.plugin_id} — {p.plugin_name} v{p.plugin_version}')
+"</code></pre>
+
+<p>你应该能在输出中看到新的 <code>random-screening</code>。</p>
+
+<h3>Step 5：在配置中启用你的插件</h3>
+
+<p>编辑 <code>configs/plugins.yaml</code>，将 screening 的 <code>plugin_id</code> 改为你的新插件：</p>
+
+<pre><code>screening:
+  plugin_id: random-screening      # ← 改为你的 plugin_id
+  config:
+    seed: 123                      # ← 你的自定义参数
+    top_n: 50                      # ← 你的自定义参数</code></pre>
+
+<div class="warn"><strong>⚠️ 注意：</strong> YAML 缩进必须用空格（不能用 Tab）。<code>config</code> 下的参数会自动传给 <code>initialize(config)</code>。</div>
+
+<h3>Step 6：运行验证</h3>
+
+<pre><code>conda activate geometric
+python -B scripts/run_pipeline.py --gene EGFR</code></pre>
+
+<p>如果一切正常，你会看到：</p>
+
+<pre><code>[SUCCESS] screening → ['ScreeningResult']</code></pre>
+
+<p>🎉 恭喜！你的第一个 DI-2 插件已经跑通了！</p>
+
+<hr>
+
+<h2 id="lifecycle"><span class="step-num">4</span> 插件生命周期详解</h2>
+
+<p>WorkflowEngine 调用每个插件的顺序是固定的：</p>
+
+<pre><code>
+  PluginManager.get(plugin_id)
+       │
+       ▼
+  plugin.initialize(config)    ← 读取配置、加载模型
+       │
+       ▼
+  plugin.validate(input)       ← 检查输入是否满足条件
+       │
+       ├─ False → 跳过（STAGE_SKIPPED）
+       │
+       └─ True
+            │
+            ▼
+       plugin.run(input)       ← 核心计算
+            │
+            ▼
+       plugin.postprocess(result) ← 后处理（可选）
+            │
+            ▼
+       plugin.cleanup()        ← 释放资源（可选）
+</code></pre>
+
+<div class="tip"><strong>💡 关键点：</strong>
+<ul>
+  <li><code>initialize</code> 只调用<strong>一次</strong>，适合加载模型权重等重操作</li>
+  <li><code>run</code> 是核心，每次管线执行时调用</li>
+  <li><code>validate</code> 返回 <code>False</code> 不会导致管线失败，只是跳过该阶段</li>
+  <li><code>cleanup</code> 在 <code>run</code> 之后<strong>总是</strong>会执行（即使 run 失败）</li>
+</ul>
+</div>
+
+<h2 id="contracts"><span class="step-num">5</span> Artifact 契约（输入输出类型）</h2>
+
+<p>所有插件间的数据都通过 <code>core/contracts.py</code> 中定义的<strong>冻结数据类</strong>传递。创建插件前，你必须确认：</p>
+
+<ol>
+  <li><strong>你的插件需要什么输入？</strong> → 设对 <code>supported_inputs</code></li>
+  <li><strong>你的插件产出什么输出？</strong> → 设对 <code>supported_outputs</code></li>
+</ol>
+
+<h3>如何获取上游数据</h3>
+
+<pre><code>def run(self, input: PluginInput) -> PluginResult:
+    # 获取结构数据
+    struct = input.target["structure"].outputs["ProteinStructure"].data
+    protein_sequence = struct.protein_sequence  # str
+    pdb_path = struct.pdb_path                  # Path | None
+
+    # 获取筛选结果
+    screen = input.target["screening"].outputs["ScreeningResult"].data
+    compounds = screen.ranked_compounds  # List[ScoredCompound]
+
+    # 遍历化合物
+    for c in compounds:
+        print(c.compound_id, c.smiles, c.ai_score)
+</code></pre>
+
+<h3>现有 Contract 类型速查</h3>
+
+<table>
+<tr><th>Contract 类型</th><th>关键字段</th></tr>
+<tr><td><code>AssessmentResult</code></td><td><code>gene_symbol</code>, <code>disease</code>, <code>total_score</code>, <code>scoring_details</code></td></tr>
+<tr><td><code>ProteinStructure</code></td><td><code>pdb_path</code>, <code>protein_sequence</code>, <code>source</code>, <code>resolution</code></td></tr>
+<tr><td><code>PocketResult</code></td><td><code>pockets: List[Pocket]</code>（每个有 <code>center</code>, <code>size</code>, <code>score</code>）</td></tr>
+<tr><td><code>ScreeningResult</code></td><td><code>ranked_compounds: List[ScoredCompound]</code>, <code>elapsed_seconds</code></td></tr>
+<tr><td><code>ScoredCompound</code></td><td><code>compound_id</code>, <code>smiles</code>, <code>ai_score</code></td></tr>
+<tr><td><code>DockingResult</code></td><td><code>poses: List[DockedPose]</code>（每个有 <code>binding_energy</code>, <code>pose_file</code>）</td></tr>
+<tr><td><code>ADMETResult</code></td><td><code>profiles: List[ADMETCompoundProfile]</code>, <code>risk_flags</code></td></tr>
+<tr><td><code>RankingResult</code></td><td><code>hits: List[RankedHit]</code>（每个有 <code>final_score</code>）</td></tr>
+<tr><td><code>ReportResult</code></td><td><code>report_json</code>, <code>report_html</code></td></tr>
+</table>
+
+<div class="note"><strong>🔍 查看完整定义：</strong> 打开 <code>core/contracts.py</code>，所有 dataclass 都有详细的字段和类型注解。</div>
+
+<h2 id="config"><span class="step-num">6</span> 配置你的插件</h2>
+
+<p>在 <code>configs/plugins.yaml</code> 中为你的插件添加配置：</p>
+
+<pre><code>screening:
+  plugin_id: random-screening
+  config:
+    # ↓ 这些参数会传给 initialize(config)
+    seed: 42          # 随机种子
+    top_n: 100        # 返回前 N 个化合物
+    my_param: hello   # 你自定义的任意参数</code></pre>
+
+<p>在插件中读取：</p>
+
+<pre><code>def initialize(self, config: dict) -> None:
+    self._seed = config.get("seed", 42)        # 第二个参数是默认值
+    self._top_n = config.get("top_n", 100)
+    self._my_param = config.get("my_param", "default")</code></pre>
+
+<h2 id="testing"><span class="step-num">7</span> 测试你的插件</h2>
+
+<p>创建测试文件 <code>tests/test_random_screening_plugin.py</code>：</p>
+
+<pre><code>"""Test RandomScreeningPlugin."""
+import pytest
+from plugins.screening.random_screening import RandomScreeningPlugin
+
+
+class TestRandomScreeningPlugin:
+
+    def test_metadata(self):
+        """验证插件元数据完整。"""
+        p = RandomScreeningPlugin()
+        assert p.plugin_id == "random-screening"
+        assert p.plugin_type == "screening"
+        assert len(p.supported_inputs) > 0
+        assert len(p.supported_outputs) > 0
+
+    def test_initialize(self):
+        """验证初始化可以正常执行。"""
+        p = RandomScreeningPlugin()
+        p.initialize({"seed": 123, "top_n": 10})
+        assert p._seed == 123
+        assert p._top_n == 10
+
+    def test_initialize_with_defaults(self):
+        """验证配置缺失时使用默认值。"""
+        p = RandomScreeningPlugin()
+        p.initialize({})
+        assert p._seed == 42      # 默认值
+        assert p._top_n == 100    # 默认值
+
+    def test_validate_empty_input(self):
+        """验证空输入时 validate 返回 False。"""
+        from core.models import PluginInput
+        p = RandomScreeningPlugin()
+        p.initialize({})
+        empty = PluginInput(
+            workflow_id="test",
+            run_id="test",
+            gene="EGFR",
+            target={},
+            parameters={},
+        )
+        assert p.validate(empty) is False
+</code></pre>
+
+<p>运行测试：</p>
+
+<pre><code>conda activate geometric
+python -m pytest tests/test_random_screening_plugin.py -v</code></pre>
+
+<h2 id="checklist"><span class="step-num">8</span> 完整开发 Checklist</h2>
+
+<p>每次开发新插件时，按这个清单逐项检查：</p>
+
+<table>
+<tr><th>#</th><th>检查项</th><th>✔</th></tr>
+<tr><td>1</td><td>确定 <code>plugin_type</code>（属于哪个 Stage）</td><td>☐</td></tr>
+<tr><td>2</td><td>确定 <code>plugin_id</code>（唯一，小写+连字符）</td><td>☐</td></tr>
+<tr><td>3</td><td>创建目录 <code>plugins/&lt;stage&gt;/&lt;plugin_id&gt;/</code></td><td>☐</td></tr>
+<tr><td>4</td><td>编写 <code>__init__.py</code>，继承 <code>BasePlugin</code></td><td>☐</td></tr>
+<tr><td>5</td><td>设置 6 个元数据字段（id, name, version, type, inputs, outputs）</td><td>☐</td></tr>
+<tr><td>6</td><td>实现 <code>initialize()</code> — 读取配置</td><td>☐</td></tr>
+<tr><td>7</td><td>实现 <code>validate()</code> — 检查输入</td><td>☐</td></tr>
+<tr><td>8</td><td>实现 <code>run()</code> — 核心逻辑 + 正确的 Artifact 包装</td><td>☐</td></tr>
+<tr><td>9</td><td>实现 <code>postprocess()</code>（即使只是 <code>return result</code>）</td><td>☐</td></tr>
+<tr><td>10</td><td>在 <code>plugins.yaml</code> 中配置新插件</td><td>☐</td></tr>
+<tr><td>11</td><td>运行 <code>PluginManager.discover()</code> 确认被发现</td><td>☐</td></tr>
+<tr><td>12</td><td>运行全管线验证 <code>run_pipeline.py --gene EGFR</code></td><td>☐</td></tr>
+<tr><td>13</td><td>编写测试文件 <code>tests/test_&lt;name&gt;_plugin.py</code></td><td>☐</td></tr>
+<tr><td>14</td><td>运行 <code>pytest tests/ -v</code> 确认所有 96+ 测试通过</td><td>☐</td></tr>
+</table>
+
+<h2 id="troubleshoot"><span class="step-num">9</span> 常见问题排查</h2>
+
+<h3>❌ 插件没被发现</h3>
+<ul>
+  <li>检查目录路径是否正确：<code>plugins/&lt;stage&gt;/&lt;plugin_id&gt;/__init__.py</code></li>
+  <li>检查类是否继承了 <code>BasePlugin</code></li>
+  <li>检查 <code>plugin_id</code> 是否和目录名一致</li>
+  <li>删除所有 <code>__pycache__</code> 后重试</li>
+</ul>
+
+<h3>❌ "Plugin not found" 错误</h3>
+<ul>
+  <li>检查 <code>configs/plugins.yaml</code> 中 <code>plugin_id</code> 拼写是否正确</li>
+  <li>运行 <code>PluginManager.discover()</code> + <code>list_by_type()</code> 确认已注册</li>
+</ul>
+
+<h3>❌ validate 返回 False 导致 Stage 被跳过</h3>
+<ul>
+  <li>检查 <code>input.target</code> 中是否有你需要的上游 Stage</li>
+  <li>检查上游是否真的产出了你要求的 Artifact 类型</li>
+  <li>可以在 <code>validate()</code> 中加 <code>logger.debug()</code> 打印具体原因</li>
+</ul>
+
+<h3>❌ Artifact 数据为空或类型不对</h3>
+<ul>
+  <li>用 <code>input.target["stage_name"].outputs.keys()</code> 查看可用的 Artifact 类型</li>
+  <li>确认 <code>supported_inputs</code> 中列出的类型在上游确实产出</li>
+</ul>
+
+<h3>❌ 修改代码后行为没变化</h3>
+<ul>
+  <li><strong>必须</strong>清除 <code>__pycache__</code>：<code>find . -name "__pycache__" -type d -exec rm -rf {} +</code></li>
+  <li>或用 <code>python -B</code> 运行（禁止 .pyc 缓存）</li>
+</ul>
+
+<hr>
+
+<p style="text-align: center; color: var(--muted); margin-top: 2rem;">
+  DI-2 Plugin Development Guide · 2026-07-19<br>
+  Happy building! 🚀
+</p>
+
+</body>
+</html>
