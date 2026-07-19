@@ -18,10 +18,11 @@ stages:
   screening:
     plugin_id: graphdta
     config:
-      mode: zero_shot
+      mode: zero_shot              # "zero_shot" (ESM2+ChemBERTa cosine) or "graphdta" (GINConvNet binding affinity)
       protein_model: esm2_t30_150M_UR50D
       ligand_model: ChemBERTa-77M-MLM
       mlp_weights: null
+      model_weights: null           # graphdta mode: path to .model checkpoint (default: ../GraphDTA/model_GINConvNet_davis.model)
       projection_dim: 256
       batch_size: 256
       top_n: 500

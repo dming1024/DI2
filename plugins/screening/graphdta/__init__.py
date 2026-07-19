@@ -1,4 +1,4 @@
-"""ScreeningPlugin — AI virtual screening via GraphDTA zero-shot."""
+"""ScreeningPlugin — AI virtual screening via GraphDTA / zero-shot."""
 from __future__ import annotations
 
 from datetime import datetime
@@ -11,14 +11,15 @@ from core.contracts import ScreeningResult, ScoredCompound
 
 from .compound_library import CompoundLibrary
 from .zero_shot import run_zero_shot_screening
+from .graphdta_inference import run_graphdta_screening
 
 logger = logging.getLogger(__name__)
 
 
 class ScreeningPlugin(BasePlugin):
     plugin_id = "graphdta"
-    plugin_name = "GraphDTA Zero-Shot Screening"
-    plugin_version = "1.0.0"
+    plugin_name = "GraphDTA Screening"
+    plugin_version = "1.1.0"
     plugin_type = "screening"
     supported_inputs = ["ProteinStructure"]
     supported_outputs = ["ScreeningResult"]
@@ -31,6 +32,7 @@ class ScreeningPlugin(BasePlugin):
         self._top_n = config.get("top_n", 500)
         self._device = config.get("device", "auto")
         self._projection_dim = config.get("projection_dim", 256)
+        self._model_weights = config.get("model_weights", None)
         self._check_dependencies()
 
     def _check_dependencies(self):
@@ -68,6 +70,8 @@ class ScreeningPlugin(BasePlugin):
                 batch_size=self._batch_size,
                 top_n=self._top_n,
                 device=self._device,
+                projection_dim=self._projection_dim,
+                model_weights=self._model_weights,
             )
 
             library = CompoundLibrary(max_compounds=self._top_n * 10)
@@ -84,6 +88,8 @@ class ScreeningPlugin(BasePlugin):
 
             if self._mode == "zero_shot":
                 result: ScreeningResult = run_zero_shot_screening(protein_seq, library, config)
+            elif self._mode == "graphdta":
+                result: ScreeningResult = run_graphdta_screening(protein_seq, library, config)
             else:
                 return PluginResult(
                     status="FAILED",
@@ -105,8 +111,9 @@ class ScreeningPlugin(BasePlugin):
                 metrics={
                     "num_compounds": len(result.ranked_compounds),
                     "elapsed_seconds": result.elapsed_seconds,
+                    "mode": self._mode,
                 },
-                logs=[f"Screened {len(result.ranked_compounds)} compounds in {result.elapsed_seconds:.1f}s"],
+                logs=[f"Screened {len(result.ranked_compounds)} compounds via {self._mode} in {result.elapsed_seconds:.1f}s"],
             )
 
         except Exception as e:

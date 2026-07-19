@@ -1,6 +1,6 @@
 # DI2 Project Memo
 
-> 下次启动时直接阅读此文件即可了解项目全貌。最后更新：2026-07-18 晚间。
+> 下次启动时直接阅读此文件即可了解项目全貌。最后更新：2026-07-19。
 
 ## 项目定位
 
@@ -53,7 +53,7 @@ assessment → structure → pocket → screening → docking → admet → rank
 |-------|--------------|-----------|------|------|
 | assessment | AssessmentPlugin | `sample` | sample_data + scoring_engine | ✅ |
 | structure | StructurePlugin | `pdb` | Bio.PDB, requests → PDB/AlphaFold | ✅ |
-| pocket | PocketPlugin | `fpocket` | **fPocket 未装 → P2Rank 待装** | ⚠️ 质心fallback |
+| pocket | PocketPlugin | `p2rank` | P2Rank (需 Java 11+) | ✅ |
 | screening | ScreeningPlugin | `graphdta` | PyTorch, ESM2, ChemBERTa (GPU: 2.11+cu128) | ✅ |
 | docking | DockingPlugin | `vina` | AutoDock Vina (conda) + Meeko+gemmi | ✅ |
 | admet | ADMETPlugin | `simple` | RDKit (QED/Lipinski/PAINS) | ✅ |
@@ -128,16 +128,18 @@ output/<workflow_id>/
 | Transformer 兼容 | ✅ | 4.57.6 版本，5.x 有 import 错误 |
 | numpy ABI | ✅ | 1.26.4 版本，2.x 不兼容 |
 | Pocket (fPocket) | ⚠️ | fPocket 未装，fallback 用蛋白质质心（Bio.PDB 计算） |
-| **Pocket (P2Rank)** | 🔜 | **下一步：安装 P2Rank**（需 Java 11+，已有 Java 8） |
-| ADMET-AI | ⚠️ | 需 torch 2.5.0，与 GPU 版本冲突 |
+| **Pocket (P2Rank)** | ✅ | **已安装，plugins.yaml 已切换为 p2rank** |
+| ADMET-AI | ⚠️ 暂缓 | 2.0.1 版本需 torch>=2.8.0 + cuda-toolkit 13.0 + 大量依赖；simple 插件已覆盖 QED/Lipinski/PAINS，暂不迁移 |
 | Vina .pyc 缓存 | ⚠️ | 修改源码后必须清除 pycache，否则 ProcessPoolExecutor fork 用旧代码 |
 
-## Docker Score 验证结果（2026-07-18）
+## Docker Score 验证结果（2026-07-19，P2Rank pocket）
 
 使用 `python -B scripts/run_pipeline.py --gene EGFR` 验证：
-- 100/100 compounds docked successfully
-- Best: -6.30, Mean: -4.68 kcal/mol (蛋白质质心 pocket)
-- 排名 DB00013 (Pentoxifylline) #1: final=0.71, dock=-5.8
+- 8/8 stages SUCCESS, Workflow: a747c716, 总耗时 ~52s
+- P2Rank: 1 pocket, druggability=29.03, center=[16.29, -12.02, -9.73]
+- Docking: 100/100 docked, Best: -6.78 (DB00023), Mean: -4.86 kcal/mol
+- Top 5: DB00013 (0.676), DB00016 (0.672), DB00003 (0.650), DB00025 (0.642), DB00005 (0.641)
+- 对比上次（质心 fallback）: Best ↑7.6% (-6.30→-6.78), Mean ↑3.8% (-4.68→-4.86)
 
 ## GitHub
 
@@ -155,20 +157,21 @@ README.md                        ← 用户文档
 CLAUDE.md                        ← 本备忘录
 ```
 
-## 当前状态（2026-07-18 晚间）
+## 当前状态（2026-07-19）
 
 - Phase 1 ✅：Core Framework（8 个核心组件, 52 tests）
 - Phase 2A ✅：5 个插件（structure, pocket, screening, admet, report）
 - Phase 2B ✅：4 个插件（assessment, docking, admet-ai, ranking）
 - **Report 系统 ✅**：专业 HTML + JSON + CSV + provenance + manifest
-- **全管线 E2E 验证通过**：EGFR, 100 compounds, GPU, 8/8 SUCCESS
+- **Pocket (P2Rank) ✅**：已安装并切换，druggability score 29.03
+- **全管线 E2E 回归通过**：EGFR, 100 compounds, GPU, 8/8 SUCCESS, ~52s
 - **96 tests, 0 failures**
-- **Docking 分数已验证为真实值**（Best -6.30, Mean -4.68 kcal/mol）
+- **Docking 分数提升**：Best -6.78（↑7.6%）, Mean -4.86（↑3.8%）kcal/mol
 
 ## 明天继续（优先事项）
 
-1. **🔴 P2Rank 安装** — 替代 fPocket（需 Java 11+，GitHub: rdk/p2rank）
-2. ADMET-AI GPU 兼容性解决
+1. ~~🔴 P2Rank 安装~~ ✅ 已完成
+2. ADMET-AI GPU 兼容性解决 → **暂缓**（2.0.1 需 torch>=2.8.0 + cuda-toolkit 13.0，依赖过重；simple 插件已满足当前需求）
 3. 全管线回归测试，和 DI-1 结果对标
 4. Phase 4: DI-2 v1.0 Release
 

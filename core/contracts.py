@@ -50,10 +50,11 @@ class PocketResult:
 
 @dataclass(frozen=True)
 class ScreeningConfig:
-    mode: Literal["zero_shot", "mlp"] = "zero_shot"
+    mode: Literal["zero_shot", "graphdta"] = "zero_shot"
     protein_model: str = "esm2_t30_150M_UR50D"
     ligand_model: str = "ChemBERTa-77M-MLM"
     mlp_weights: Optional[Path] = None
+    model_weights: Optional[str] = None
     projection_dim: int = 256
     batch_size: int = 256
     top_n: int = 500
