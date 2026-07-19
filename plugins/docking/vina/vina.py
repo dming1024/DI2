@@ -191,8 +191,11 @@ def dock_single(
     out_dir = Path(tempfile.mkdtemp(prefix="vina_out_"))
     out_pdbqt = out_dir / f"{ligand_pdbqt.stem}_out.pdbqt"
 
+    # Use full path to vina (conda env)
+    import shutil, sys
+    _vina_bin = shutil.which("vina") or str(Path(sys.executable).parent / "vina")
     cmd = [
-        "vina",
+        _vina_bin,
         "--receptor", str(receptor_pdbqt),
         "--ligand", str(ligand_pdbqt),
         "--center_x", str(cx), "--center_y", str(cy), "--center_z", str(cz),
@@ -217,15 +220,34 @@ def dock_single(
 
 
 def _parse_vina_output(stdout: str) -> float:
-    """Extract best binding energy from Vina stdout."""
+    """Extract best binding energy from Vina stdout.
+
+    Vina outputs a results table like:
+        mode |   affinity | dist from best mode
+             | (kcal/mol) | rmsd l.b.| rmsd u.b.
+        -----+------------+----------+----------
+           1       -8.5      0.000      0.000
+
+    We scan for the first data line after the separator (starts with
+    '---') that contains a valid float. The first negative float is
+    the binding energy (mode numbers are positive integers).
+    """
+    found_separator = False
     for line in stdout.split("\n"):
-        line = line.strip()
-        if not line:
+        stripped = line.strip()
+        if not stripped:
             continue
-        parts = line.split()
+        if not found_separator:
+            if stripped.startswith("---"):
+                found_separator = True
+            continue
+        parts = stripped.split()
+        # First value is mode (positive int), second is affinity (negative float)
         if len(parts) >= 2:
             try:
-                return float(parts[0])
+                energy = float(parts[1])
+                if energy < 0:  # binding energies are always negative
+                    return energy
             except ValueError:
                 continue
     return 0.0

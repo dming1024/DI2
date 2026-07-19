@@ -10,6 +10,12 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
+# Ensure conda env binaries are in PATH (for vina, fpocket, etc.)
+import os
+_conda_bin = Path(sys.executable).parent
+if str(_conda_bin) not in os.environ.get("PATH", ""):
+    os.environ["PATH"] = str(_conda_bin) + os.pathsep + os.environ.get("PATH", "")
+
 from core.config import ConfigManager, ConfigError
 from core.logging import StructuredLogger
 from core.cache import CacheManager

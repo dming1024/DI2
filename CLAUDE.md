@@ -143,7 +143,7 @@ output/<workflow_id>/
 
 - 仓库：https://github.com/dming1024/DI2
 - Remote: `origin https://github.com/dming1024/DI2.git`
-- Token: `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`
+- Token: `ghp_xxx`
 
 ## 文档位置
 

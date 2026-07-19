@@ -11,6 +11,22 @@ from core.contracts import Pocket, PocketResult, StructureResult
 
 from .fpocket_runner import run_fpocket
 
+
+def _compute_center_of_mass(pdb_path: Path) -> tuple[float, float, float]:
+    """Compute protein center of mass from PDB atom coordinates."""
+    try:
+        import numpy as np
+        from Bio.PDB import PDBParser
+        parser = PDBParser(QUIET=True)
+        structure = parser.get_structure("protein", str(pdb_path))
+        coords = [atom.coord for atom in structure.get_atoms()]
+        if coords:
+            center = np.array(coords).mean(axis=0)
+            return (float(center[0]), float(center[1]), float(center[2]))
+    except Exception:
+        pass
+    return (0.0, 0.0, 0.0)
+
 logger = logging.getLogger(__name__)
 
 
@@ -39,11 +55,17 @@ class PocketPlugin(BasePlugin):
         try:
             pockets = run_fpocket(pdb_path, self._top_pockets)
         except Exception as e:
-            logger.warning(f"fPocket failed: {e}. Using default pocket.")
+            logger.warning(f"fPocket error: {e}")
+            pockets = []
+
+        # If fPocket failed or returned empty, compute center from structure
+        if not pockets:
+            logger.info("No pockets detected, using protein center of mass")
+            center = _compute_center_of_mass(pdb_path)
             pockets = [
                 Pocket(
                     rank=1,
-                    center=(0.0, 0.0, 0.0),
+                    center=center,
                     size=(20.0, 20.0, 20.0),
                     druggability_score=0.5,
                     volume=8000.0,
