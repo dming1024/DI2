@@ -10,9 +10,11 @@ stages:
       prefer_experimental: true
       max_resolution: 3.0
   pocket:
-    plugin_id: fpocket
+    plugin_id: p2rank
     config:
       top_pockets: 3
+      threads: 4
+      prank_bin: /home/dongl/drug_discovery/p2rank/distro/prank_burst
   screening:
     plugin_id: graphdta
     config:
